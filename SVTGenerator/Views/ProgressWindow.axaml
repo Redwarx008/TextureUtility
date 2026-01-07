@@ -1,0 +1,27 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+        xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+        mc:Ignorable="d" d:DesignWidth="400" d:DesignHeight="200"
+        xmlns:viewmodel="using:SVTGenerator.ViewModels"
+        x:DataType="viewmodel:ProgressWindowViewModel"
+        x:CompileBindings="True"
+        x:Class="SVTGenerator.Views.ProgressWindow"
+        >
+<StackPanel Margin="15" Spacing="10">
+        <TextBlock x:Name="OperationStatusText" Text="{Binding OperationStatusText}" FontWeight="Bold"/>
+
+        <StackPanel Margin="0,5,0,5">
+            <TextBlock x:Name="StatsTextBlock" Text="{Binding StatusText}" FontWeight="Light"/>
+            <TextBlock x:Name="CurrentTileTextBlock" Text="{Binding CurrentTileTextBlock}" FontWeight="Light"/>
+        </StackPanel>
+        
+        <ProgressBar x:Name="ProcessingProgressBar" 
+                     Height="15" 
+                     Minimum="0" 
+                     Maximum="100" 
+                     Value="{Binding Progress}"/>
+        
+        <TextBlock x:Name="PercentageText" Text="{Binding PercentageText}" HorizontalAlignment="Center" Margin="0,5,0,0"/>
+    </StackPanel>
+</UserControl>

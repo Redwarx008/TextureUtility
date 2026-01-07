@@ -1,0 +1,59 @@
+    <Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+        xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+        xmlns:viewmodel="using:SVTGenerator.ViewModels"
+        mc:Ignorable="d" d:DesignWidth="450" d:DesignHeight="450"
+        Width="450" Height="450"
+        WindowStartupLocation="CenterScreen"
+        x:Class="SVTGenerator.Views.MainWindow"
+        x:DataType="viewmodel:MainWindowViewModel"
+        x:CompileBindings="True"
+        Title="SVTGenerator">
+<Grid RowDefinitions="Auto, Auto, Auto, Auto, Auto, *, Auto" Margin="15">
+        
+        <TextBlock Grid.Row="0" Margin="0,5,5,5" Text="Input Texture File:" FontWeight="Bold"/>
+        <StackPanel Grid.Row="1" Margin="0,0,5,5" Orientation="Horizontal" Spacing="5">
+            <TextBox Text="{Binding FilePath}" Width="180"/>
+            <Button Content="Browse..." Command="{Binding OpenFileCommand}"/>
+        </StackPanel>
+
+        <TextBlock Grid.Row="2" Margin="0,10,0,0" Text="Output .svt File:" FontWeight="Bold"/>
+        <TextBox Grid.Row="3" Watermark="output.svt" Text="{Binding OutFilePath}" Margin="0,5,0,0"/>
+
+<Grid Grid.Row="4" ColumnDefinitions="*, *" Margin="0,15,0,15">
+            
+            <StackPanel Grid.Column="0" Margin="0,0,10,0">
+                <TextBlock Text="Tile Size (POT):"/>
+                <ComboBox 
+                    ItemsSource="{Binding TileSizeCandidates}"
+                    SelectedIndex="{Binding TileSizeSelectedIndex, Mode=TwoWay}"/> 
+            </StackPanel>
+            
+            <StackPanel Grid.Column="1">
+                <TextBlock Text="Padding:"/>
+                <NumericUpDown  Value="{Binding BorderPadding}" Minimum="0" Maximum="4"/>
+            </StackPanel>
+        </Grid>
+
+<StackPanel Grid.Row="5" Orientation="Vertical" Spacing="10">
+			<StackPanel  Orientation="Vertical">
+				<TextBlock Text="Texture Type:" />
+                <ComboBox  
+                    ItemsSource="{Binding TextureFormatCandidates}"
+                    SelectedIndex="{Binding TextureForamtSelectedIndex}"  >
+                </ComboBox>
+            </StackPanel>
+            <Button Content="PROCESS" 
+                    Classes="accent"
+                    HorizontalContentAlignment="Center"
+                    HorizontalAlignment="Stretch"
+                    Command="{Binding ProcessCommand}"
+                    Margin="0,15,0,0"/>
+        </StackPanel>
+
+        <TextBlock Grid.Row="6" x:Name="StatusTextBlock" Margin="0,15,0,0" 
+                   Text="Ready." TextWrapping="Wrap" FontWeight="SemiBold"/>
+        
+    </Grid>
+</Window>
