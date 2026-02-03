@@ -99,7 +99,25 @@ namespace Tool
                         int nextW = Math.Max(1, (int)Math.Ceiling(w * 0.5));
                         int nextH = Math.Max(1, (int)Math.Ceiling(h * 0.5));
 
-                        Image<TPixel> nextMipSource =
+                        Image<TPixel> nextMipSource;
+
+                        //if (typeof(TPixel) == typeof(L16))
+                        //{
+                        //    // Heightmap: Max mip
+                        //    nextMipSource = (Image<TPixel>)(object)
+                        //        GenerateHeightMaxMip((Image<L16>)(object)currentMipSource);
+                        //    // Normal / Color: 常规 resize
+                        //    //nextMipSource =
+                        //    //    currentMipSource.Clone(ctx => ctx.Resize(nextW, nextH));
+                        //}
+                        //else
+                        //{
+                        //    // Normal / Color: 常规 resize
+                        //    nextMipSource =
+                        //        currentMipSource.Clone(ctx => ctx.Resize(nextW, nextH));
+                        //}
+
+                        nextMipSource =
                             currentMipSource.Clone(ctx => ctx.Resize(nextW, nextH));
 
                         if (currentMipSource != sourceImageL0)
@@ -113,6 +131,52 @@ namespace Tool
             if (currentMipSource != sourceImageL0)
                 currentMipSource.Dispose();
         }
+
+        private static Image<L16> GenerateHeightMaxMip(Image<L16> src)
+        {
+            int srcW = src.Width;
+            int srcH = src.Height;
+
+            int dstW = Math.Max(1, (srcW + 1) / 2);
+            int dstH = Math.Max(1, (srcH + 1) / 2);
+
+            var dst = new Image<L16>(dstW, dstH);
+
+            src.ProcessPixelRows(dst, (srcAcc, dstAcc) =>
+            {
+                for (int y = 0; y < dstH; ++y)
+                {
+                    Span<L16> dstRow = dstAcc.GetRowSpan(y);
+
+                    int sy = y * 2;
+                    int sy1 = Math.Min(sy + 1, srcH - 1);
+
+                    Span<L16> srcRow0 = srcAcc.GetRowSpan(sy);
+                    Span<L16> srcRow1 = srcAcc.GetRowSpan(sy1);
+
+                    for (int x = 0; x < dstW; x++)
+                    {
+                        int sx = x * 2;
+                        int sx1 = Math.Min(sx + 1, srcW - 1);
+
+                        ushort h0 = srcRow0[sx].PackedValue;
+                        ushort h1 = srcRow0[sx1].PackedValue;
+                        ushort h2 = srcRow1[sx].PackedValue;
+                        ushort h3 = srcRow1[sx1].PackedValue;
+
+                        ushort maxH = Math.Max(
+                            Math.Max(h0, h1),
+                            Math.Max(h2, h3)
+                        );
+
+                        dstRow[x] = new L16(maxH);
+                    }
+                }
+            });
+
+            return dst;
+        }
+
         private static void WriteMipLevelTiles<TPixel>(
             BinaryWriter writer,
             Image<TPixel> currentMipSource,
@@ -126,9 +190,9 @@ namespace Tool
             int nTilesX = (int)Math.Ceiling(width / (float)tileSize);
             int nTilesY = (int)Math.Ceiling(height / (float)tileSize);
 
-            Image<TPixel>? debugImage = new Image<TPixel>(
-                paddedTileSize * nTilesX,
-                paddedTileSize * nTilesY);
+            //Image<TPixel>? debugImage = new Image<TPixel>(
+            //    paddedTileSize * nTilesX,
+            //    paddedTileSize * nTilesY);
 
             for (int ty = 0; ty < nTilesY; ty++)
             {
@@ -153,18 +217,18 @@ namespace Tool
                     // 写入 VT 文件(bin)
                     WriteTilePixels(writer, tilePixels);
 
-                    WriteTileIntoDebug(debugImage, tilePixels,
-                    tx * paddedTileSize,
-                    ty * paddedTileSize,
-                    paddedTileSize, paddedTileSize);
+                    //WriteTileIntoDebug(debugImage, tilePixels,
+                    //tx * paddedTileSize,
+                    //ty * paddedTileSize,
+                    //paddedTileSize, paddedTileSize);
 
                     _processedTilesCount++;
                     progress?.Report(_processedTilesCount);
                 }
             }
 
-            string debugName = $"mip_{level}.png";
-            debugImage.Save(debugName);
+            //string debugName = $"mip_{level}.png";
+            //debugImage.Save(debugName);
         }
 
         private static TPixel[] ReadTileToPixels<TPixel>(

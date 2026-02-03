@@ -20,12 +20,30 @@ namespace HeightmapUtility.ViewModels
 
         public int[] LeafNodeSizeCandidates { get; }
 
-        [ObservableProperty]
         private int _leafNodeSizeSelectedIndex = 2;
+
+        public int LeafNodeSizeSelectedIndex
+        {
+            get => _leafNodeSizeSelectedIndex;
+            set
+            {
+                if (SetProperty(ref _leafNodeSizeSelectedIndex, value))
+                {
+                    int leafNodeSize = LeafNodeSizeCandidates[value];
+                    MaxLodCount = DetermineMaxLodCount(leafNodeSize);
+                }
+            }
+        }
+
+        [ObservableProperty]
+        private int _lodCount = 1;
+
+        [ObservableProperty]
+        private int _maxLodCount = 1;
 
         public MainWindowViewModel()
         {
-            LeafNodeSizeCandidates = [16, 32, 64];
+            LeafNodeSizeCandidates = [8, 16, 32, 64];
         }
 
         #region OpenFile
@@ -80,6 +98,7 @@ namespace HeightmapUtility.ViewModels
                     {
                         _textureWidth = imageInfo.Width;
                         _textureHeight = imageInfo.Height;
+                        MaxLodCount = DetermineMaxLodCount(LeafNodeSizeCandidates[_leafNodeSizeSelectedIndex]);
                         ErrorTxt = $"File selected. Dimensions: {_textureWidth}x{_textureHeight}.";
                     }
                     else
@@ -106,23 +125,24 @@ namespace HeightmapUtility.ViewModels
         private void GenerateMinMaxErrorMap()
         {
             int leafNodeSize = LeafNodeSizeCandidates[LeafNodeSizeSelectedIndex];
-            int lodCount = DetermineLodCount(leafNodeSize);
+            int maxLodCount = DetermineMaxLodCount(leafNodeSize);
 
-            if (leafNodeSize << lodCount > Math.Min(_textureHeight, _textureWidth))
+
+            if (LodCount > maxLodCount)
             {
-                ErrorTxt = $"Invalid leafNodeSize({leafNodeSize} or lodCount({lodCount}), which makes topNodeSize({leafNodeSize << lodCount}))";
+                ErrorTxt = $"Invalid leafNodeSize({leafNodeSize} or lodCount({LodCount}), which makes topNodeSize({leafNodeSize << LodCount}))";
                 return;
             }
 
-            var maps = MinMaxErrorMap.Generate(FilePath, leafNodeSize, lodCount);
-            string minMaxErrorMapOutPath = Path.ChangeExtension(FilePath, ".height");
-            MinMaxErrorMap.SaveAll(maps, minMaxErrorMapOutPath);
+            var maps = MinMaxMap.Generate(FilePath, leafNodeSize, LodCount);
+            string minMaxMapOutPath = Path.ChangeExtension(FilePath, ".bounds");
+            MinMaxMap.SaveAll(maps, leafNodeSize, minMaxMapOutPath);
         }
 
-        private int DetermineLodCount(int leafNodeSize)
+        private int DetermineMaxLodCount(int leafNodeSize)
         {
             int minLength = Math.Min(_textureWidth, _textureHeight);
-            int lodCount = (int)Math.Log2(minLength) - (int)Math.Log2(leafNodeSize);
+            int lodCount = (int)Math.Log2(minLength) - (int)Math.Log2(leafNodeSize) + 1;
             //lodCount = Math.Clamp(lodCount, 0 , 8); //出于效率考虑最大8层
             return lodCount;
         }
