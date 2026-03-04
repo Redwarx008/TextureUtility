@@ -150,14 +150,14 @@ namespace SVTGenerator.ViewModels
 
             int tileSize = TileSizeCandidates[TileSizeSelectedIndex];
 
-            int maxDimension = Math.Max(_textureWidth, _textureHeight);
-            if (maxDimension < tileSize)
+            int minDimension = Math.Min(_textureWidth, _textureHeight);
+            if (minDimension < tileSize)
             {
                 ErrorTxt = $"Tile size ({tileSize}) cannot be larger than the   ({_textureWidth} × {_textureHeight}).";
             }
 
 
-            int mipmaps = (int)Math.Ceiling(Math.Log2((float)maxDimension / tileSize));
+            int mipmaps = (int)Math.Ceiling(Math.Log2((float)minDimension / tileSize));
             if (mipmaps > 10)
             {
                 ErrorTxt = $"mipmaps ({mipmaps}) cannot be larger than 10.";

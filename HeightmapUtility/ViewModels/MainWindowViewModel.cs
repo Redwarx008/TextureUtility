@@ -142,7 +142,7 @@ namespace HeightmapUtility.ViewModels
         private int DetermineMaxLodCount(int leafNodeSize)
         {
             int minLength = Math.Min(_textureWidth, _textureHeight);
-            int lodCount = (int)Math.Log2(minLength) - (int)Math.Log2(leafNodeSize) + 1;
+            int lodCount = (int)Math.Ceiling(Math.Log2(minLength / (float)leafNodeSize));
             //lodCount = Math.Clamp(lodCount, 0 , 8); //出于效率考虑最大8层
             return lodCount;
         }

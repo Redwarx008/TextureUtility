@@ -1,7 +1,9 @@
 ﻿using SixLabors.ImageSharp;
+using SixLabors.ImageSharp.Advanced;
 using SixLabors.ImageSharp.PixelFormats;
 using SixLabors.ImageSharp.Processing;
 using System;
+using System.Numerics;
 using System.Reflection.Emit;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
@@ -62,15 +64,14 @@ namespace Tool
             using var sourceImageL0 = Image.Load<TPixel>(inputPath);
             Image<TPixel> currentMipSource = sourceImageL0;
 
-
             using (var fs = new FileStream(outputPath, FileMode.Create))
             using (var writer = new BinaryWriter(fs))
             {
                 // 写文件头
                 VTHeader header = new VTHeader()
                 {
-                    Width = sourceImageL0.Width,
-                    Height = sourceImageL0.Height,
+                    Width = currentMipSource.Width,
+                    Height = currentMipSource.Height,
                     TileSize = tileSize,
                     Padding = padding,
                     BytesPerPixel = bytesPerPixel,
@@ -96,29 +97,7 @@ namespace Tool
                     // 生成下一级 Mip
                     if (mip < mipLevels - 1)
                     {
-                        int nextW = Math.Max(1, (int)Math.Ceiling(w * 0.5));
-                        int nextH = Math.Max(1, (int)Math.Ceiling(h * 0.5));
-
-                        Image<TPixel> nextMipSource;
-
-                        //if (typeof(TPixel) == typeof(L16))
-                        //{
-                        //    // Heightmap: Max mip
-                        //    nextMipSource = (Image<TPixel>)(object)
-                        //        GenerateHeightMaxMip((Image<L16>)(object)currentMipSource);
-                        //    // Normal / Color: 常规 resize
-                        //    //nextMipSource =
-                        //    //    currentMipSource.Clone(ctx => ctx.Resize(nextW, nextH));
-                        //}
-                        //else
-                        //{
-                        //    // Normal / Color: 常规 resize
-                        //    nextMipSource =
-                        //        currentMipSource.Clone(ctx => ctx.Resize(nextW, nextH));
-                        //}
-
-                        nextMipSource =
-                            currentMipSource.Clone(ctx => ctx.Resize(nextW, nextH));
+                        Image<TPixel> nextMipSource = GenerateNextMipRoundUp(currentMipSource);
 
                         if (currentMipSource != sourceImageL0)
                             currentMipSource.Dispose();
@@ -127,56 +106,188 @@ namespace Tool
                     }
                 }
             }
-
-            if (currentMipSource != sourceImageL0)
-                currentMipSource.Dispose();
         }
-
-        private static Image<L16> GenerateHeightMaxMip(Image<L16> src)
+        /// <summary>
+        /// NVIDIA Rounding Up Mipmap Generator
+        /// 论文引用: NVIDIA Technical Report "Non-Power-of-Two Mipmap Creation" [Guthe et al.]
+        /// </summary>
+        private static Image<TPixel> GenerateNextMipRoundUp<TPixel>(Image<TPixel> source)
+            where TPixel : unmanaged, IPixel<TPixel>
         {
-            int srcW = src.Width;
-            int srcH = src.Height;
+            int srcW = source.Width;
+            int srcH = source.Height;
 
-            int dstW = Math.Max(1, (srcW + 1) / 2);
-            int dstH = Math.Max(1, (srcH + 1) / 2);
+            // 1. 计算目标尺寸 (Rounding Up: Ceil(dim / 2.0))
+            // 逻辑：(dim + 1) / 2 等价于 ceil(dim / 2.0) for integers
+            int dstW = (srcW + 1) / 2;
+            int dstH = (srcH + 1) / 2;
 
-            var dst = new Image<L16>(dstW, dstH);
+            // 2. 终止条件：如果是 1x1，则停止
+            if (dstW == srcW && dstH == srcH)
+                return source.Clone(); // 或者返回 null 表示结束
 
-            src.ProcessPixelRows(dst, (srcAcc, dstAcc) =>
+            // ==========================================================
+            // Pass 1: Horizontal Resize (Source -> Temp)
+            // 尺寸: [srcW, srcH] -> [dstW, srcH]
+            // ==========================================================
+            var tempImg = new Image<TPixel>(dstW, srcH);
+
+            // 如果宽度没变（例如 1->1），直接拷贝
+            if (dstW == srcW)
             {
-                for (int y = 0; y < dstH; ++y)
+                source.ProcessPixelRows(tempImg, (srcAccessor, dstAccessor) =>
                 {
-                    Span<L16> dstRow = dstAcc.GetRowSpan(y);
-
-                    int sy = y * 2;
-                    int sy1 = Math.Min(sy + 1, srcH - 1);
-
-                    Span<L16> srcRow0 = srcAcc.GetRowSpan(sy);
-                    Span<L16> srcRow1 = srcAcc.GetRowSpan(sy1);
-
-                    for (int x = 0; x < dstW; x++)
+                    for (int y = 0; y < srcH; y++)
                     {
-                        int sx = x * 2;
-                        int sx1 = Math.Min(sx + 1, srcW - 1);
-
-                        ushort h0 = srcRow0[sx].PackedValue;
-                        ushort h1 = srcRow0[sx1].PackedValue;
-                        ushort h2 = srcRow1[sx].PackedValue;
-                        ushort h3 = srcRow1[sx1].PackedValue;
-
-                        ushort maxH = Math.Max(
-                            Math.Max(h0, h1),
-                            Math.Max(h2, h3)
-                        );
-
-                        dstRow[x] = new L16(maxH);
+                        srcAccessor.GetRowSpan(y).CopyTo(dstAccessor.GetRowSpan(y));
                     }
-                }
-            });
+                });
+            }
+            else
+            {
+                // 判断是偶数还是奇数源宽度
+                bool isOddW = (srcW % 2 != 0);
+                // 奇数情况: srcW = 2*dstW - 1 (NVIDIA Round Up Case)
+                // 偶数情况: srcW = 2*dstW     (Standard Box Case)
 
-            return dst;
+                Parallel.For(0, srcH, y =>
+                {
+                    var srcRow = source.DangerousGetPixelRowMemory(y).Span;
+                    var dstRow = tempImg.DangerousGetPixelRowMemory(y).Span;
+
+                    if (isOddW)
+                    {
+                        // Nvidia Polyphase Filter (Weights depend on X)
+                        float invDiv = 1.0f / (2.0f * dstW - 1.0f);
+                        for (int x = 0; x < dstW; x++)
+                        {
+                            // Weights calculation 
+                            float w0 = (dstW - x - 1) * invDiv;
+                            float w1 = dstW * invDiv;
+                            float w2 = x * invDiv;
+
+                            // Samples: 2x-1, 2x, 2x+1
+                            int idx1 = 2 * x - 1;
+                            int idx2 = 2 * x;
+                            int idx3 = 2 * x + 1;
+
+                            // Clamp indices (Edge handling)
+                            if (idx1 < 0) idx1 = 0;
+                            if (idx3 >= srcW) idx3 = srcW - 1;
+
+                            Vector4 v1 = srcRow[idx1].ToVector4();
+                            Vector4 v2 = srcRow[idx2].ToVector4();
+                            Vector4 v3 = srcRow[idx3].ToVector4();
+
+                            Vector4 result = v1 * w0 + v2 * w1 + v3 * w2;
+
+                            TPixel p = new TPixel();
+                            p.FromVector4(result);
+                            dstRow[x] = p;
+                        }
+                    }
+                    else
+                    {
+                        // Standard Box Filter (0.5, 0.5)
+                        for (int x = 0; x < dstW; x++)
+                        {
+                            Vector4 v1 = srcRow[2 * x].ToVector4();
+                            Vector4 v2 = srcRow[2 * x + 1].ToVector4();
+
+                            TPixel p = new TPixel();
+                            p.FromVector4((v1 + v2) * 0.5f);
+                            dstRow[x] = p;
+                        }
+                    }
+                });
+            }
+
+            // ==========================================================
+            // Pass 2: Vertical Resize (Temp -> Dest)
+            // 尺寸: [dstW, srcH] -> [dstW, dstH]
+            // ==========================================================
+            var finalImg = new Image<TPixel>(dstW, dstH);
+
+            if (dstH == srcH)
+            {
+                // 高度没变，直接拷贝 Temp 到 Final
+                tempImg.ProcessPixelRows(finalImg, (srcAccessor, dstAccessor) =>
+                {
+                    for (int y = 0; y < srcH; y++)
+                        srcAccessor.GetRowSpan(y).CopyTo(dstAccessor.GetRowSpan(y));
+                });
+            }
+            else
+            {
+                bool isOddH = (srcH % 2 != 0);
+
+                Parallel.For(0, dstH, dy =>
+                {
+                    var dstRow = finalImg.DangerousGetPixelRowMemory(dy).Span;
+
+                    if (isOddH)
+                    {
+                        // Nvidia Polyphase Filter Logic for Y
+                        float invDiv = 1.0f / (2.0f * dstH - 1.0f);
+
+                        // Weights constant for the whole row
+                        float w0 = (dstH - dy - 1) * invDiv;
+                        float w1 = dstH * invDiv;
+                        float w2 = dy * invDiv;
+
+                        int sy1 = 2 * dy - 1;
+                        int sy2 = 2 * dy;
+                        int sy3 = 2 * dy + 1;
+
+                        // Clamp Y
+                        if (sy1 < 0) sy1 = 0;
+                        if (sy3 >= srcH) sy3 = srcH - 1;
+
+                        // Get Source Rows from Temp Image
+                        var row1 = tempImg.DangerousGetPixelRowMemory(sy1).Span;
+                        var row2 = tempImg.DangerousGetPixelRowMemory(sy2).Span;
+                        var row3 = tempImg.DangerousGetPixelRowMemory(sy3).Span;
+
+                        for (int dx = 0; dx < dstW; dx++)
+                        {
+                            Vector4 v1 = row1[dx].ToVector4();
+                            Vector4 v2 = row2[dx].ToVector4();
+                            Vector4 v3 = row3[dx].ToVector4();
+
+                            Vector4 result = v1 * w0 + v2 * w1 + v3 * w2;
+
+                            TPixel p = new TPixel();
+                            p.FromVector4(result);
+                            dstRow[dx] = p;
+                        }
+                    }
+                    else
+                    {
+                        // Standard Box Filter Y
+                        int sy1 = 2 * dy;
+                        int sy2 = 2 * dy + 1;
+
+                        var row1 = tempImg.DangerousGetPixelRowMemory(sy1).Span;
+                        var row2 = tempImg.DangerousGetPixelRowMemory(sy2).Span;
+
+                        for (int dx = 0; dx < dstW; dx++)
+                        {
+                            Vector4 v1 = row1[dx].ToVector4();
+                            Vector4 v2 = row2[dx].ToVector4();
+
+                            TPixel p = new TPixel();
+                            p.FromVector4((v1 + v2) * 0.5f);
+                            dstRow[dx] = p;
+                        }
+                    }
+                });
+            }
+
+            // 清理临时 buffer
+            tempImg.Dispose();
+
+            return finalImg;
         }
-
         private static void WriteMipLevelTiles<TPixel>(
             BinaryWriter writer,
             Image<TPixel> currentMipSource,
@@ -185,6 +296,7 @@ namespace Tool
             IProgress<int>? progress)
             where TPixel : unmanaged, IPixel<TPixel>
         {
+
             int paddedTileSize = tileSize + padding * 2;
 
             int nTilesX = (int)Math.Ceiling(width / (float)tileSize);
@@ -286,66 +398,6 @@ namespace Tool
                 }
             });
         }
-        //private static void WriteSparseMipLevel<TPixel>(
-        //    BinaryWriter writer,
-        //    Image<TPixel> mipSource,
-        //    int mip,
-        //    int width, int height,
-        //    int tileSize, int padding,
-        //    List<PageIndexEntry> index,
-        //    IProgress<int>? progress)
-        //    where TPixel : unmanaged, IPixel<TPixel>
-        //{
-        //    int paddedTileSize = tileSize + padding * 2;
-
-        //    int nTilesX = (width + tileSize - 1) / tileSize;
-        //    int nTilesY = (height + tileSize - 1) / tileSize;
-
-        //    for (int ty = 0; ty < nTilesY; ty++)
-        //    {
-        //        for (int tx = 0; tx < nTilesX; tx++)
-        //        {
-        //            int px = tx * tileSize;
-        //            int py = ty * tileSize;
-
-        //            int pw = Math.Min(tileSize, width - px);
-        //            int ph = Math.Min(tileSize, height - py);
-
-        //            // ❗ Sparse 关键：完全无内容的页直接跳过
-        //            if (pw <= 0 || ph <= 0)
-        //                continue;
-
-        //            long offset = writer.BaseStream.Position;
-
-        //            TPixel[] tilePixels = ReadTileToPixels(
-        //                mipSource,
-        //                px - padding,
-        //                py - padding,
-        //                paddedTileSize, //todo: 当godot支持texture_update_partitial的时候可以使用真实的size而不必填充
-        //                paddedTileSize
-        //            );
-
-        //            WriteTilePixels(writer, tilePixels);
-
-        //            int bytesPerPixel = Unsafe.SizeOf<TPixel>();
-
-        //            index.Add(new PageIndexEntry
-        //            {
-        //                Mip = mip,
-        //                Tx = tx,
-        //                Ty = ty,
-        //                Offset = offset,
-        //                ByteSize = paddedTileSize * paddedTileSize * bytesPerPixel
-        //            });
-
-        //            progress?.Report(1);
-        //        }
-        //    }
-        //}
-
-        /// <summary>
-        /// 写入文件头。
-        /// </summary>
         private static void WriteHeader(BinaryWriter writer, VTHeader header)
         {
             ReadOnlySpan<byte> bytes = MemoryMarshal.AsBytes(MemoryMarshal.CreateReadOnlySpan(ref header, 1));
