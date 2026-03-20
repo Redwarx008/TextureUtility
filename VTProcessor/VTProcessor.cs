@@ -15,7 +15,8 @@ namespace Tool
     {
         Rgba32 = 0, // 4 bytes/pixel: 颜色、原始法线
         L16 = 1,    // 2 bytes/pixel: 16位高度图 (Luminance 16)
-        Rg32 = 2    // 4 bytes/pixel: 2通道32位浮点 (用于压缩法线或高精度数据)
+        Rg32 = 2,   // 4 bytes/pixel: 2通道32位浮点 (用于压缩法线或高精度数据)
+        R8 = 3      // 1 byte/pixel: 8位单通道 (用于 SplatMap 等)
     }
 
     [StructLayout(LayoutKind.Sequential, Pack = 4)]
