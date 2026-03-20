@@ -18,9 +18,9 @@ namespace TerrainPreProcessor.Services;
 public class TerrainProcessor
 {
     /// <summary>
-    /// 高度图默认 Padding（用于接缝处理）
+    /// 高度图默认 Padding（用于跨页邻域采样）
     /// </summary>
-    private const int HeightMapPadding = 2;
+    private const int HeightMapPadding = 1;
 
     /// <summary>
     /// SplatMap 默认 Padding
@@ -445,15 +445,18 @@ public class TerrainProcessor
         where TPixel : unmanaged, IPixel<TPixel>
     {
         int paddedTileSize = tileSize + padding * 2;
-        int nTilesX = (int)Math.Ceiling(source.Width / (float)tileSize);
-        int nTilesY = (int)Math.Ceiling(source.Height / (float)tileSize);
+        int effectiveTileSpan = Math.Max(1, tileSize - 1);
+        int nTilesX = (int)Math.Ceiling(Math.Max(1, source.Width - 1) / (float)effectiveTileSpan);
+        int nTilesY = (int)Math.Ceiling(Math.Max(1, source.Height - 1) / (float)effectiveTileSpan);
 
         for (int ty = 0; ty < nTilesY; ty++)
         {
             for (int tx = 0; tx < nTilesX; tx++)
             {
-                int tileOriginX = tx * tileSize;
-                int tileOriginY = ty * tileSize;
+                // Runtime sampling treats each page as covering TileSize - 1 terrain cells,
+                // so adjacent pages must overlap by one source sample along their shared edge.
+                int tileOriginX = tx * effectiveTileSpan;
+                int tileOriginY = ty * effectiveTileSpan;
 
                 // padded tile 的读取范围（自动裁边）
                 int readX = tileOriginX - padding;
